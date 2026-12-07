@@ -71,7 +71,7 @@ remaining ticks count down above your head until you arrive.
 Requirements: JDK 11 or newer (17 and 21 work), Git.
 
 ```bash
-git clone <this repository> tile-tick-predictor
+git clone https://github.com/millwrighttrey/tile-tick-predictor.git
 cd tile-tick-predictor
 ./gradlew build
 ```
@@ -196,7 +196,7 @@ research/                        reference clones (gitignored) and research note
 RESOURCE_SOURCES.md              what was studied and what was incorporated
 ```
 
-## License
+## Credits and license
 
-BSD 2-Clause. See `LICENSE`. Attribution for studied projects is in
-`RESOURCE_SOURCES.md`.
+Made by **OG Usermane**. BSD 2-Clause, see `LICENSE`. Attribution for the
+projects studied and the two bundled data files is in `RESOURCE_SOURCES.md`.
