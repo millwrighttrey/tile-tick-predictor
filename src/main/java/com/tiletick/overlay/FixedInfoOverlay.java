@@ -58,7 +58,7 @@ public class FixedInfoOverlay extends OverlayPanel
 	@Override
 	public Dimension render(Graphics2D graphics)
 	{
-		if (config.placement() != OverlayPlacement.FIXED)
+		if (!config.showInfoPanel() || config.placement() != OverlayPlacement.FIXED)
 		{
 			return null;
 		}

@@ -1,0 +1,7 @@
+loc_blocking.txt and npc_blocking.txt are taken unchanged from the Path Marker
+RuneLite plugin, https://github.com/GeChallengeM/path-marker, (c) 2022
+GeChallengeM, BSD 2-Clause License.
+
+loc_blocking.txt maps object id -> blocking mask (which sides of a
+rectangular object cannot be interacted from, unrotated). npc_blocking.txt
+lists NPC ids that block player movement. See RESOURCE_SOURCES.md.

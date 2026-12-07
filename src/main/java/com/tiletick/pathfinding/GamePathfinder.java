@@ -72,7 +72,19 @@ public final class GamePathfinder
 	 */
 	public PathResult findPath(CollisionGrid grid, int startX, int startY, int targetX, int targetY)
 	{
-		if (startX == targetX && startY == targetY)
+		return findPath(grid, startX, startY, PathTarget.tile(targetX, targetY));
+	}
+
+	/**
+	 * Finds the route the game would walk to interact with {@code target}: the
+	 * search stops on the first tile that satisfies the target's arrival rule
+	 * (standing on a tile, next to an actor, or on a usable side of an object).
+	 */
+	public PathResult findPath(CollisionGrid grid, int startX, int startY, PathTarget target)
+	{
+		int targetX = target.getX();
+		int targetY = target.getY();
+		if (target.arrived(grid, startX, startY))
 		{
 			return new PathResult(true, true, startX, startY, targetX, targetY, startX, startY,
 				new int[0], new int[0], 0, 0, false);
@@ -104,7 +116,7 @@ public final class GamePathfinder
 			curY = queueY[head];
 			head = (head + 1) & QUEUE_MASK;
 
-			if (curX == targetX && curY == targetY)
+			if (target.arrived(grid, curX, curY))
 			{
 				reached = true;
 				break;
@@ -157,9 +169,7 @@ public final class GamePathfinder
 					{
 						continue;
 					}
-					int dx = x - targetX;
-					int dy = y - targetY;
-					int metric = dx * dx + dy * dy;
+					int metric = target.squaredDistance(x, y);
 					if (metric < bestMetric || (metric == bestMetric && d < bestDistance))
 					{
 						bestMetric = metric;

@@ -74,6 +74,13 @@ public interface TileTickPredictorConfig extends Config
 	)
 	String trackingSection = "tracking";
 
+	@ConfigSection(
+		name = "Combat",
+		description = "Attack range and locking on to NPCs",
+		position = 5
+	)
+	String combatSection = "combat";
+
 	// ----- Estimates -----
 
 	@ConfigItem(
@@ -163,11 +170,71 @@ public interface TileTickPredictorConfig extends Config
 	// ----- Read-out -----
 
 	@ConfigItem(
-		keyName = "placement",
-		name = "Placement",
-		description = "Beside the cursor, floating above the hovered tile, or a fixed panel you can drag",
+		keyName = "showMouseLabel",
+		name = "Tick label at cursor",
+		description = "Draw a compact tick count next to the mouse while hovering a tile",
 		section = readoutSection,
 		position = 0
+	)
+	default boolean showMouseLabel()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "labelFormat",
+		name = "Label format",
+		description = "What the compact label shows: ticks, ticks with a t, or ticks and seconds",
+		section = readoutSection,
+		position = 1
+	)
+	default LabelFormat labelFormat()
+	{
+		return LabelFormat.TICKS_SHORT;
+	}
+
+	@ConfigItem(
+		keyName = "countdownPlacement",
+		name = "Countdown after click",
+		description = "After a Walk here click, count the remaining ticks down above your head, on the clicked tile, or both",
+		section = readoutSection,
+		position = 2
+	)
+	default CountdownPlacement countdownPlacement()
+	{
+		return CountdownPlacement.ABOVE_PLAYER;
+	}
+
+	@ConfigItem(
+		keyName = "hideHoverWhileMoving",
+		name = "Hide hover while moving",
+		description = "Hide the hover label and route while you are travelling to a clicked tile",
+		section = readoutSection,
+		position = 3
+	)
+	default boolean hideHoverWhileMoving()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showInfoPanel",
+		name = "Detailed panel",
+		description = "Show the full read-out box (run, walk, distance, time, tracking)",
+		section = readoutSection,
+		position = 4
+	)
+	default boolean showInfoPanel()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "placement",
+		name = "Panel placement",
+		description = "Detailed panel only: beside the cursor, floating above the hovered tile, or a fixed panel you can drag",
+		section = readoutSection,
+		position = 5
 	)
 	default OverlayPlacement placement()
 	{
@@ -179,7 +246,7 @@ public interface TileTickPredictorConfig extends Config
 		name = "Hide when not hovering",
 		description = "Fixed panel only: hide the panel when no tile is hovered and nothing is being tracked",
 		section = readoutSection,
-		position = 1
+		position = 6
 	)
 	default boolean hideWhenIdle()
 	{
@@ -191,7 +258,7 @@ public interface TileTickPredictorConfig extends Config
 		name = "Active mode colour",
 		description = "Colour of the tick count for the movement mode that will actually be used",
 		section = readoutSection,
-		position = 2
+		position = 7
 	)
 	default Color activeColor()
 	{
@@ -201,15 +268,15 @@ public interface TileTickPredictorConfig extends Config
 	// ----- Path -----
 
 	@ConfigItem(
-		keyName = "showPath",
-		name = "Show path",
-		description = "Draw the predicted route from the player to the hovered tile",
+		keyName = "pathStyle",
+		name = "Path style",
+		description = "How the predicted route is drawn: a line through tile centres, thin tile outlines, filled tiles, or not at all",
 		section = pathSection,
 		position = 0
 	)
-	default boolean showPath()
+	default PathStyle pathStyle()
 	{
-		return true;
+		return PathStyle.LINE;
 	}
 
 	@Alpha
@@ -222,7 +289,7 @@ public interface TileTickPredictorConfig extends Config
 	)
 	default Color runPathColor()
 	{
-		return new Color(0, 255, 0, 90);
+		return new Color(0, 255, 0, 160);
 	}
 
 	@Alpha
@@ -235,7 +302,7 @@ public interface TileTickPredictorConfig extends Config
 	)
 	default Color walkPathColor()
 	{
-		return new Color(0, 128, 255, 90);
+		return new Color(0, 160, 255, 160);
 	}
 
 	@Alpha
@@ -267,15 +334,15 @@ public interface TileTickPredictorConfig extends Config
 	@Range(min = 1, max = 4)
 	@ConfigItem(
 		keyName = "pathStrokeWidth",
-		name = "Route border width",
-		description = "Border width of route tiles",
+		name = "Route line width",
+		description = "Width of the route line or tile border",
 		section = pathSection,
 		position = 5
 	)
 	@Units(Units.PIXELS)
 	default int pathStrokeWidth()
 	{
-		return 1;
+		return 2;
 	}
 
 	// ----- Movement range -----
@@ -371,6 +438,18 @@ public interface TileTickPredictorConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(
+		keyName = "followInteracting",
+		name = "Follow while fighting",
+		description = "Keep the countdown alive while you are interacting with the NPC or player you clicked, so it tracks them as they move",
+		section = trackingSection,
+		position = 3
+	)
+	default boolean followInteracting()
+	{
+		return true;
+	}
+
 	@Range(min = 1, max = 20)
 	@ConfigItem(
 		keyName = "arrivalLingerTicks",
@@ -383,5 +462,68 @@ public interface TileTickPredictorConfig extends Config
 	default int arrivalLingerTicks()
 	{
 		return 5;
+	}
+
+	// ----- Combat -----
+
+	@ConfigItem(
+		keyName = "attackRangeMode",
+		name = "Attack range",
+		description = "Auto reads your weapon and combat style (halberd 2, darts 3, knives 4, shortbow 7, longbow 9, spells 10...). Manual uses the number below.",
+		section = combatSection,
+		position = 0
+	)
+	default AttackRangeMode attackRangeMode()
+	{
+		return AttackRangeMode.AUTO;
+	}
+
+	@Range(min = 1, max = 10)
+	@ConfigItem(
+		keyName = "manualAttackRange",
+		name = "Manual range",
+		description = "Attack range in tiles when the mode above is Manual",
+		section = combatSection,
+		position = 1
+	)
+	default int manualAttackRange()
+	{
+		return 1;
+	}
+
+	@ConfigItem(
+		keyName = "lockMenuOption",
+		name = "Lock ticks menu option",
+		description = "Add a Lock ticks option to NPC and player right-click menus; the counter then follows them until unlocked",
+		section = combatSection,
+		position = 2
+	)
+	default boolean lockMenuOption()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "lockAssumesAttack",
+		name = "Locked targets use attack range",
+		description = "Count ticks to the nearest tile you can hit a locked target from, rather than to adjacency",
+		section = combatSection,
+		position = 3
+	)
+	default boolean lockAssumesAttack()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "lockColor",
+		name = "Locked counter colour",
+		description = "Colour of the counter drawn for a locked target",
+		section = combatSection,
+		position = 4
+	)
+	default Color lockColor()
+	{
+		return new Color(0, 255, 255);
 	}
 }

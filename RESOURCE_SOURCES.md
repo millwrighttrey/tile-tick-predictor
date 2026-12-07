@@ -6,7 +6,7 @@ files, on 2026-12-06. Clones live under `research/` and are gitignored.
 
 | Resource | URL | License | Inspected | Incorporated |
 | --- | --- | --- | --- | --- |
-| Path Marker | https://github.com/GeChallengeM/path-marker | BSD-2-Clause (c) 2022 GeChallengeM | `Pathfinder.java`, `PathMarkerPlugin.java` | Algorithm understanding only (see below). No code copied. |
+| Path Marker | https://github.com/GeChallengeM/path-marker | BSD-2-Clause (c) 2022 GeChallengeM | `Pathfinder.java`, `PathMarkerPlugin.java`, `loc_blocking.txt`, `npc_blocking.txt` | Algorithm understanding (see below), re-implemented. The two data files are bundled unchanged with attribution in `src/main/resources/com/tiletick/NOTICE.txt`. |
 | Shortest Path | https://github.com/Skretzo/shortest-path | BSD-2-Clause | `pathfinder/CollisionMap.java`, `pathfinder/astar/GameWalkOrder.java`, `pathfinder/astar/ExactWalks.java`, test fixtures | Confirmation of the game's W, E, S, N, SW, SE, NW, NE expansion order. No code copied. |
 | Movement Range | https://github.com/mronfim/movement-range | BSD-2-Clause (c) 2026 mronfim | `MovementRangePlugin.java`, `MovementRangeOverlay.java` | The idea of drawing only the outer edge of each tick ring. Re-implemented. |
 | RuneLite client | https://github.com/runelite/runelite | BSD-2-Clause | `runelite-api`: `Client`, `WorldView`, `CollisionData`, `CollisionDataFlag`, `Constants`, `Perspective`, `Tile`, `MenuAction`, `MenuEntry`, `KeyCode`, `coords/LocalPoint`, `coords/WorldPoint`, `coords/WorldArea`, `gameval/VarPlayerID`, `gameval/VarbitID`, events; `runelite-client`: `ui/overlay/*`, `ui/overlay/components/*`, `config/*` | Compile-time dependency. API usage only. |
@@ -48,9 +48,24 @@ value object, and truncation handled by index rather than by a second buffer).
 No lines were copied; the BSD-2 licence would have permitted it with
 attribution, and attribution is given here regardless.
 
-Path Marker also handles pathing to objects, NPCs and ground items (shape and
-rotation dependent arrival rules). That is out of scope here; such clicks
-cancel destination tracking instead.
+Path Marker also handles pathing to objects, NPCs and ground items. Its
+`hasArrived` family (`reachRectangularBoundary`, `reachStraightWall`,
+`reachLWall`, `reachDiagonalWallDecoration`) is a port of the client's
+arrival tests keyed on the object's shape (low 5 bits of the config) and
+rotation (bits 6-7). This plugin's `ArrivalRules` re-implements the same
+tests with named constants; the wall-reach base mask `0x12C0100` and the
+side-mask rotation formula are kept as the client has them.
+
+The object side-mask table (`loc_blocking.txt`, object id -> which sides a
+centrepiece or ground decoration cannot be used from) and the list of NPCs
+that block player movement (`npc_blocking.txt`, hand-maintained by the Path
+Marker author) are not available from the RuneLite API, so both files are
+bundled unchanged. They were last updated upstream in August 2026.
+
+Path Marker resolves the hovered option by taking the last menu entry that
+is not an Examine or RuneLite entry (RuneLite appends those even though they
+are never the left click), and when the right-click menu is open, by menu
+geometry (19 px header, 15 px rows). Both rules are reused.
 
 ### Shortest Path (Skretzo)
 

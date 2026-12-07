@@ -24,10 +24,12 @@
  */
 package com.tiletick.overlay;
 
+import com.tiletick.PathStyle;
 import com.tiletick.TileTickPredictorConfig;
 import com.tiletick.TileTickPredictorPlugin;
 import com.tiletick.state.HoverPrediction;
 import com.tiletick.state.PredictionState;
+import com.tiletick.state.TargetKind;
 import com.tiletick.state.TrackedDestination;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -35,10 +37,13 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Polygon;
 import java.awt.Stroke;
+import java.awt.geom.Path2D;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.Perspective;
+import net.runelite.api.Player;
+import net.runelite.api.Point;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
@@ -50,7 +55,9 @@ import net.runelite.client.ui.overlay.OverlayUtil;
 /**
  * Draws the predicted route and destination on the ground. Green for running,
  * blue for walking, yellow for a reachable destination, red for an unreachable
- * one. A tracked destination's remaining route is drawn with a thicker border.
+ * one. The route can be a line through tile centres (default), tile outlines,
+ * or filled tiles. While a clicked journey is in progress only that journey's
+ * remaining route is drawn, so the picture does not chase the mouse.
  */
 public class PathOverlay extends Overlay
 {
@@ -72,48 +79,157 @@ public class PathOverlay extends Overlay
 	@Override
 	public Dimension render(Graphics2D graphics)
 	{
-		PredictionState state = plugin.getState();
-		WorldView wv = client.getTopLevelWorldView();
-		if (wv == null)
+		PathStyle style = config.pathStyle();
+		if (style == PathStyle.OFF)
 		{
 			return null;
 		}
+		PredictionState state = plugin.getState();
+		WorldView wv = client.getTopLevelWorldView();
+		Player player = client.getLocalPlayer();
+		if (wv == null || player == null)
+		{
+			return null;
+		}
+		Stroke stroke = new BasicStroke(config.pathStrokeWidth(), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+		Stroke thin = new BasicStroke(1f);
+
+		TrackedDestination tracked = state.getTracked();
+		boolean journeyActive = tracked != null && !tracked.isArrived();
 
 		HoverPrediction hover = state.getHover();
-		if (hover != null && config.showPath())
+		boolean showHover = hover != null && !(config.hideHoverWhileMoving() && journeyActive);
+		if (showHover)
 		{
-			Stroke stroke = new BasicStroke(config.pathStrokeWidth());
 			Color route = hover.isRunning() ? config.runPathColor() : config.walkPathColor();
-			drawTiles(graphics, wv, hover.getPathTiles(), route, stroke);
+			drawRoute(graphics, wv, player, hover.getPathTiles(), route, style, stroke);
 
 			Color destination = hover.reachesTarget() ? config.destinationColor() : config.unreachableColor();
-			drawTile(graphics, wv, hover.getTarget(), destination, stroke);
-			if (!hover.reachesTarget() && hover.movesPlayer())
+			if (hover.isPlainTile())
 			{
-				drawTile(graphics, wv, hover.getEndpoint(), config.destinationColor(), stroke);
+				drawTileOutline(graphics, wv, hover.getTarget(), destination, thin, style == PathStyle.FILLED);
+				if (!hover.reachesTarget() && hover.movesPlayer())
+				{
+					drawTileOutline(graphics, wv, hover.getEndpoint(), config.destinationColor(), thin, style == PathStyle.FILLED);
+				}
+			}
+			else
+			{
+				drawFootprint(graphics, wv, hover.getTarget(), hover.getSizeX(), hover.getSizeY(), destination, thin);
+				if (hover.movesPlayer())
+				{
+					drawTileOutline(graphics, wv, hover.getEndpoint(), config.destinationColor(), thin, style == PathStyle.FILLED);
+				}
 			}
 		}
 
-		TrackedDestination tracked = state.getTracked();
-		if (tracked != null && config.showTrackingPath() && !tracked.isArrived())
+		if (journeyActive && config.showTrackingPath())
 		{
-			Stroke stroke = new BasicStroke(config.pathStrokeWidth() + 1);
 			Color route = tracked.isRunning() ? config.runPathColor() : config.walkPathColor();
-			drawTiles(graphics, wv, tracked.getRemainingTiles(), route, stroke);
-			drawTile(graphics, wv, tracked.getPredictedEnd(), config.destinationColor(), stroke);
+			drawRoute(graphics, wv, player, tracked.getRemainingTiles(), route, style, stroke);
+			if (tracked.getKind() == TargetKind.TILE)
+			{
+				drawTileOutline(graphics, wv, tracked.getPredictedEnd(), config.destinationColor(), thin, style == PathStyle.FILLED);
+			}
+			else
+			{
+				drawFootprint(graphics, wv, tracked.getTarget(), tracked.getSizeX(), tracked.getSizeY(), config.destinationColor(), thin);
+				List<WorldPoint> rem = tracked.getRemainingTiles();
+				if (!rem.isEmpty())
+				{
+					drawTileOutline(graphics, wv, rem.get(rem.size() - 1), config.destinationColor(), thin, style == PathStyle.FILLED);
+				}
+			}
 		}
 		return null;
 	}
 
-	private void drawTiles(Graphics2D graphics, WorldView wv, List<WorldPoint> tiles, Color color, Stroke stroke)
+	private void drawRoute(Graphics2D graphics, WorldView wv, Player player, List<WorldPoint> tiles,
+						   Color color, PathStyle style, Stroke stroke)
 	{
+		if (tiles.isEmpty())
+		{
+			return;
+		}
+		if (style == PathStyle.LINE)
+		{
+			drawLine(graphics, wv, player, tiles, color, stroke);
+			return;
+		}
+		boolean fill = style == PathStyle.FILLED;
 		for (WorldPoint tile : tiles)
 		{
-			drawTile(graphics, wv, tile, color, stroke);
+			drawTileOutline(graphics, wv, tile, color, stroke, fill);
 		}
 	}
 
-	private void drawTile(Graphics2D graphics, WorldView wv, WorldPoint tile, Color color, Stroke stroke)
+	/** Polyline from the player's current (interpolated) position through each tile centre. */
+	private void drawLine(Graphics2D graphics, WorldView wv, Player player, List<WorldPoint> tiles, Color color, Stroke stroke)
+	{
+		int plane = wv.getPlane();
+		Path2D.Float path = new Path2D.Float();
+		boolean started = false;
+
+		LocalPoint start = player.getLocalLocation();
+		Point p = start == null ? null : Perspective.localToCanvas(client, start, plane);
+		if (p != null)
+		{
+			path.moveTo(p.getX(), p.getY());
+			started = true;
+		}
+		for (WorldPoint tile : tiles)
+		{
+			LocalPoint lp = LocalPoint.fromWorld(wv, tile);
+			if (lp == null)
+			{
+				continue;
+			}
+			Point c = Perspective.localToCanvas(client, lp, plane);
+			if (c == null)
+			{
+				continue;
+			}
+			if (started)
+			{
+				path.lineTo(c.getX(), c.getY());
+			}
+			else
+			{
+				path.moveTo(c.getX(), c.getY());
+				started = true;
+			}
+		}
+		if (!started)
+		{
+			return;
+		}
+		graphics.setStroke(stroke);
+		graphics.setColor(new Color(0, 0, 0, Math.min(255, color.getAlpha())));
+		graphics.translate(1, 1);
+		graphics.draw(path);
+		graphics.translate(-1, -1);
+		graphics.setColor(color);
+		graphics.draw(path);
+	}
+
+	/** Thin outline of every tile an object or actor occupies. */
+	private void drawFootprint(Graphics2D graphics, WorldView wv, WorldPoint anchor, int sizeX, int sizeY, Color color, Stroke stroke)
+	{
+		if (anchor == null)
+		{
+			return;
+		}
+		Color faint = new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.max(40, color.getAlpha() / 2));
+		for (int dx = 0; dx < sizeX; dx++)
+		{
+			for (int dy = 0; dy < sizeY; dy++)
+			{
+				drawTileOutline(graphics, wv, anchor.dx(dx).dy(dy), faint, stroke, false);
+			}
+		}
+	}
+
+	private void drawTileOutline(Graphics2D graphics, WorldView wv, WorldPoint tile, Color color, Stroke stroke, boolean fill)
 	{
 		if (tile == null)
 		{
@@ -129,7 +245,15 @@ public class PathOverlay extends Overlay
 		{
 			return;
 		}
-		Color border = new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.min(255, color.getAlpha() + 100));
-		OverlayUtil.renderPolygon(graphics, poly, border, color, stroke);
+		Color border = new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.min(255, color.getAlpha() + 60));
+		Color fillColor = fill ? new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.min(90, color.getAlpha())) : null;
+		if (fillColor != null)
+		{
+			OverlayUtil.renderPolygon(graphics, poly, border, fillColor, stroke);
+		}
+		else
+		{
+			OverlayUtil.renderPolygon(graphics, poly, border, stroke);
+		}
 	}
 }

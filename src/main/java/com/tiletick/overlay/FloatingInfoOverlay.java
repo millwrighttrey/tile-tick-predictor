@@ -78,7 +78,7 @@ public class FloatingInfoOverlay extends Overlay
 	public Dimension render(Graphics2D graphics)
 	{
 		OverlayPlacement placement = config.placement();
-		if (placement == OverlayPlacement.FIXED)
+		if (!config.showInfoPanel() || placement == OverlayPlacement.FIXED)
 		{
 			return null;
 		}

@@ -27,6 +27,7 @@ package com.tiletick;
 import com.tiletick.movement.TickCalculator;
 import com.tiletick.movement.TickEstimate;
 import com.tiletick.pathfinding.PathResult;
+import com.tiletick.pathfinding.PathTarget;
 import com.tiletick.state.HoverPrediction;
 import com.tiletick.state.TrackedDestination;
 import java.util.Collections;
@@ -35,9 +36,19 @@ import javax.annotation.Nullable;
 import net.runelite.api.coords.WorldPoint;
 
 /**
- * Follows one clicked destination across game ticks. Pure bookkeeping: the
- * plugin feeds it the player's tile, the game's reported destination and a
- * fresh remaining-path each tick; it decides arrival, abandonment and expiry.
+ * Follows one destination across game ticks. Pure bookkeeping: the plugin
+ * feeds it the player's tile, the game's reported destination and a fresh
+ * remaining-path each tick; it decides arrival, abandonment and expiry.
+ *
+ * <p>Arrival is decided by the target's own rule (standing on the tile, next
+ * to the NPC, on a usable side of the object, or within attack range),
+ * evaluated through the remaining path: a found, exact, zero-length route
+ * means the player is there.
+ *
+ * <p>In follow mode (fighting or locked on to an actor) the journey never
+ * ends by itself: "arrived" just means in range this tick, and the counter
+ * climbs again when the actor walks away. The plugin ends follow mode when
+ * the interaction stops, the actor disappears or the lock is released.
  *
  * <p>Runs on the client thread only.
  */
@@ -65,21 +76,36 @@ final class DestinationTracker
 		return current != null;
 	}
 
-	void start(HoverPrediction prediction, WorldPoint playerTile, int tick)
+	void start(HoverPrediction prediction, WorldPoint playerTile, int tick, boolean follow, boolean locked)
 	{
+		PathTarget target = prediction.getPathTarget();
+		if (target == null)
+		{
+			clear();
+			return;
+		}
+		boolean inRangeNow = !prediction.movesPlayer() && prediction.reachesTarget();
 		current = new TrackedDestination(
+			prediction.getKind(),
+			prediction.getTargetName(),
 			prediction.getTarget(),
+			prediction.getSizeX(),
+			prediction.getSizeY(),
+			target,
 			prediction.getEndpoint(),
 			prediction.getEstimate(),
 			prediction.isRunning(),
 			tick,
+			prediction.getAttackRange(),
+			follow,
+			locked,
 			0,
 			0,
 			prediction.getEstimate(),
 			prediction.getPathTiles(),
 			null,
-			false,
-			-1);
+			follow && inRangeNow,
+			follow && inRangeNow ? tick : -1);
 		lastTile = playerTile;
 		idleTicks = 0;
 	}
@@ -91,17 +117,31 @@ final class DestinationTracker
 		idleTicks = 0;
 	}
 
+	/** Switch an existing journey into or out of follow mode (for example when a lock is toggled). */
+	void setFollow(boolean follow, boolean locked)
+	{
+		if (current != null)
+		{
+			current = current.withFollow(follow).withLocked(locked);
+		}
+	}
+
 	/**
 	 * Advance one game tick.
 	 *
 	 * @param playerTile      the player's true tile this tick
 	 * @param gameDestination the client's own walk destination (yellow X), or null if none
-	 * @param remaining       fresh route from playerTile to the predicted end, or null if it could not be computed
+	 * @param target          the target re-resolved for this tick (moving actors, scene reloads), or null if it is gone
+	 * @param anchor          world anchor of that target
+	 * @param remaining       fresh route from playerTile to the target, already cut to attack range, or null if unknown
 	 * @param remainingTiles  the tiles of that route as world points
-	 * @param lingerTicks     how long to keep an arrived journey visible
+	 * @param running         whether the player is set to run this tick (follow mode re-reads it)
+	 * @param lingerTicks     how long to keep an arrived (non-follow) journey visible
 	 */
 	void onGameTick(int tick, WorldPoint playerTile, @Nullable WorldPoint gameDestination,
-					@Nullable PathResult remaining, List<WorldPoint> remainingTiles, int lingerTicks)
+					@Nullable PathTarget target, @Nullable WorldPoint anchor,
+					@Nullable PathResult remaining, List<WorldPoint> remainingTiles,
+					boolean running, int lingerTicks)
 	{
 		TrackedDestination t = current;
 		if (t == null)
@@ -109,7 +149,7 @@ final class DestinationTracker
 			return;
 		}
 
-		if (t.isArrived())
+		if (t.isArrived() && !t.isFollow())
 		{
 			if (tick - t.getArrivalTick() >= lingerTicks)
 			{
@@ -118,7 +158,7 @@ final class DestinationTracker
 			return;
 		}
 
-		if (playerTile.getPlane() != t.getPredictedEnd().getPlane())
+		if (target == null || anchor == null || playerTile.getPlane() != anchor.getPlane())
 		{
 			clear();
 			return;
@@ -143,26 +183,28 @@ final class DestinationTracker
 			knownDestination = gameDestination;
 		}
 
+		boolean inRange = remaining != null && remaining.isFound() && remaining.isExact() && remaining.length() == 0;
 		TickEstimate remainingEstimate = remaining != null
 			? TickCalculator.estimate(remaining.length())
 			: t.getRemainingEstimate();
 
-		boolean arrived = playerTile.equals(t.getPredictedEnd())
-			|| (knownDestination != null && playerTile.equals(knownDestination) && gameDestination == null);
-
-		if (!arrived && idleTicks >= IDLE_ABANDON_TICKS)
+		if (!t.isFollow() && !inRange && idleTicks >= IDLE_ABANDON_TICKS)
 		{
 			clear();
 			return;
 		}
 
+		boolean firstArrival = inRange && !t.isArrived();
 		current = t
+			.withTarget(anchor)
+			.withPathTarget(target)
+			.withRunning(t.isFollow() ? running : t.isRunning())
 			.withTicksElapsed(elapsed)
 			.withTicksMoving(moving)
-			.withRemainingEstimate(arrived ? TickCalculator.estimate(0) : remainingEstimate)
-			.withRemainingTiles(arrived ? Collections.emptyList() : remainingTiles)
+			.withRemainingEstimate(inRange ? TickCalculator.estimate(0) : remainingEstimate)
+			.withRemainingTiles(inRange ? Collections.emptyList() : remainingTiles)
 			.withGameDestination(knownDestination)
-			.withArrived(arrived)
-			.withArrivalTick(arrived ? tick : -1);
+			.withArrived(inRange)
+			.withArrivalTick(inRange ? (firstArrival ? tick : t.getArrivalTick()) : -1);
 	}
 }

@@ -77,6 +77,10 @@ final class InfoLines
 	private static void addHover(PanelComponent panel, HoverPrediction hover, TileTickPredictorConfig config)
 	{
 		panel.getChildren().add(TitleComponent.builder().text("Tile Tick").color(Color.WHITE).build());
+		if (hover.getTargetName() != null && !hover.getTargetName().isEmpty())
+		{
+			line(panel, "Target", hover.getTargetName(), MUTED);
+		}
 
 		boolean running = hover.isRunning();
 		TickEstimate est = hover.getEstimate();
@@ -127,6 +131,11 @@ final class InfoLines
 			}
 		}
 
+		if (hover.getAttackRange() > 0)
+		{
+			line(panel, "Attack range", hover.getAttackRange() + (hover.getAttackRange() == 1 ? " tile" : " tiles"), MUTED);
+		}
+
 		if (config.showCoordinates())
 		{
 			line(panel, "Tile", coords(hover.getTarget()), MUTED);
@@ -140,7 +149,24 @@ final class InfoLines
 	private static void addTracked(PanelComponent panel, TrackedDestination tracked, TileTickPredictorConfig config)
 	{
 		panel.getChildren().add(TitleComponent.builder().text("Tracking").color(Color.WHITE).build());
+		if (tracked.getTargetName() != null && !tracked.getTargetName().isEmpty())
+		{
+			line(panel, "Target", tracked.getTargetName(), MUTED);
+		}
 
+		if (tracked.isLocked())
+		{
+			line(panel, "Locked", "yes", MUTED);
+		}
+		if (tracked.isFollow())
+		{
+			line(panel, tracked.isArrived() ? "In range" : "To range", ticks(tracked.remainingTicks()), tracked.isArrived() ? GOOD : Color.WHITE);
+			if (tracked.getAttackRange() > 0)
+			{
+				line(panel, "Attack range", tracked.getAttackRange() + (tracked.getAttackRange() == 1 ? " tile" : " tiles"), MUTED);
+			}
+			return;
+		}
 		if (tracked.isArrived())
 		{
 			int observed = tracked.observedArrivalTicks();

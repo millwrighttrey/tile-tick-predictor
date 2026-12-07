@@ -25,36 +25,49 @@
 package com.tiletick.state;
 
 import com.tiletick.movement.TickEstimate;
+import com.tiletick.pathfinding.PathTarget;
 import java.util.List;
+import javax.annotation.Nullable;
 import lombok.Value;
 import net.runelite.api.coords.WorldPoint;
 
 /**
- * Immutable estimate for the tile currently under the mouse. Everything the
- * overlays draw about the hover comes from this object; they never compute.
+ * Immutable estimate for whatever the mouse is over: a tile, an object, an NPC,
+ * a player or a ground item. Everything the overlays draw about the hover
+ * comes from this object; they never compute.
  */
 @Value
 public class HoverPrediction
 {
 	public enum Status
 	{
-		/** The hovered tile is reachable and the route ends on it. */
+		/** The target is reachable and the route ends where the game needs the player to be. */
 		REACHABLE,
-		/** The player already stands on the hovered tile. */
+		/** The player already stands where the target is reached. */
 		AT_DESTINATION,
-		/** Hovered tile is blocked; the game will walk to the nearest reachable tile instead. */
+		/** Target is blocked; the game will walk to the nearest reachable tile instead. */
 		NEAREST_TILE,
 		/** The route has more than 25 corners; the game stops at the 25th. */
 		TRUNCATED,
-		/** Nothing near the hovered tile can be reached. A click would not move the player. */
+		/** Nothing near the target can be reached. A click would not move the player. */
 		UNREACHABLE,
-		/** Hovered tile is on a different level than the player. */
+		/** Target is on a different level than the player. */
 		DIFFERENT_PLANE
 	}
 
-	/** The tile under the mouse. */
+	TargetKind kind;
+	/** Display name of the target (object or NPC name), or null for a plain tile. */
+	@Nullable
+	String targetName;
+	/** South-west tile of the target footprint. */
 	WorldPoint target;
-	/** Where the player would actually end up. Equals target when status is REACHABLE. */
+	/** Footprint size in tiles (1x1 for tiles, items and players). */
+	int sizeX;
+	int sizeY;
+	/** The scene-coordinate target used for pathing, or null when no path was attempted. */
+	@Nullable
+	PathTarget pathTarget;
+	/** Where the player would actually end up. */
 	WorldPoint endpoint;
 	Status status;
 	/** Tiles stepped on, in order, start excluded. Empty when no movement would happen. */
@@ -62,8 +75,10 @@ public class HoverPrediction
 	TickEstimate estimate;
 	/** Whether the headline estimate assumes running. */
 	boolean running;
-	/** Chebyshev distance from endpoint to target; 0 unless NEAREST_TILE or TRUNCATED. */
+	/** Tiles between the walked endpoint and the target; 0 unless NEAREST_TILE or TRUNCATED. */
 	int shortfall;
+	/** Attack range the route was cut to (0 when the target is not being attacked). */
+	int attackRange;
 
 	public boolean movesPlayer()
 	{
@@ -73,5 +88,10 @@ public class HoverPrediction
 	public boolean reachesTarget()
 	{
 		return status == Status.REACHABLE || status == Status.AT_DESTINATION;
+	}
+
+	public boolean isPlainTile()
+	{
+		return kind == TargetKind.TILE;
 	}
 }
