@@ -1,0 +1,11 @@
+.gradle/
+build/
+out/
+*.class
+.idea/
+*.iml
+research/example-plugin/
+research/runelite/
+research/path-marker/
+research/shortest-path/
+research/movement-range/
