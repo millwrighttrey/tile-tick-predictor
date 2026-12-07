@@ -38,12 +38,16 @@ import lombok.With;
 @With
 public class PredictionState
 {
-	public static final PredictionState EMPTY = new PredictionState(null, null, null, -1, false);
+	public static final PredictionState EMPTY = new PredictionState(null, null, null, null, -1, false);
 
 	@Nullable
 	HoverPrediction hover;
+	/** The journey from the last movement click. */
 	@Nullable
 	TrackedDestination tracked;
+	/** The locked actor, independent of whatever was clicked. */
+	@Nullable
+	TrackedDestination locked;
 	@Nullable
 	MovementRange range;
 	/** Plane the range was computed on, so the overlay can reject stale data. */

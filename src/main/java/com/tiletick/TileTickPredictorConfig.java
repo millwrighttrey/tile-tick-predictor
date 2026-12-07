@@ -516,11 +516,35 @@ public interface TileTickPredictorConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "lockPlacement",
+		name = "Locked counter placement",
+		description = "Where the locked target's counter is drawn: above the target, above you, or both",
+		section = combatSection,
+		position = 4
+	)
+	default CountdownPlacement lockPlacement()
+	{
+		return CountdownPlacement.BOTH;
+	}
+
+	@ConfigItem(
+		keyName = "showLockPath",
+		name = "Draw route to locked target",
+		description = "Draw the route to the tile you would attack the locked target from",
+		section = combatSection,
+		position = 5
+	)
+	default boolean showLockPath()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "lockColor",
 		name = "Locked counter colour",
 		description = "Colour of the counter drawn for a locked target",
 		section = combatSection,
-		position = 4
+		position = 6
 	)
 	default Color lockColor()
 	{

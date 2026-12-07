@@ -105,8 +105,12 @@ import net.runelite.client.ui.overlay.OverlayManager;
 )
 public class TileTickPredictorPlugin extends Plugin
 {
-	static final String LOCK_OPTION = "Lock ticks";
-	static final String UNLOCK_OPTION = "Unlock ticks";
+	static final String LOCK_OPTION = "Lock on";
+	static final String UNLOCK_OPTION = "Unlock";
+	/** Client ticks to wait for the destination marker after a minimap walk before giving up. */
+	private static final int PENDING_WALK_MAX_CLIENT_TICKS = 60;
+	/** Game ticks after a walk click during which a stale destination marker is ignored. */
+	private static final int DESTINATION_SETTLE_TICKS = 2;
 	/** Ticks the player may be seen not interacting with a fought actor before follow mode ends. */
 	private static final int INTERACTION_GRACE_TICKS = 3;
 
@@ -138,7 +142,10 @@ public class TileTickPredictorPlugin extends Plugin
 	private CountdownOverlay countdownOverlay;
 
 	private final GamePathfinder pathfinder = new GamePathfinder();
+	/** The journey from the last movement click. */
 	private final DestinationTracker tracker = new DestinationTracker();
+	/** The locked actor, independent of clicks. */
+	private final DestinationTracker lockTracker = new DestinationTracker();
 	private TargetResolver resolver;
 	private AttackRangeResolver rangeResolver;
 
@@ -170,10 +177,12 @@ public class TileTickPredictorPlugin extends Plugin
 	@Nullable
 	private Actor lockedActor;
 	private int notInteractingTicks;
-	/** A Walk-here click whose true destination is read from the client on the next client tick. */
+	/** A Walk-here click with no hovered tile (minimap): its destination is read from the client marker once it changes. */
 	private boolean pendingWalk;
+	private int pendingWalkClientTicks;
+	/** The client's destination marker at the moment of the last walk click; it lags the click by a tick or so. */
 	@Nullable
-	private HoverPrediction pendingProvisional;
+	private WorldPoint walkBaseline;
 	/** Collision for the current plane with blocking NPCs layered on; rebuilt each game tick. */
 	@Nullable
 	private CollisionGrid currentGrid;
@@ -225,11 +234,18 @@ public class TileTickPredictorPlugin extends Plugin
 		return state;
 	}
 
-	/** The NPC or player currently tracked, for drawing text above it. */
+	/** The NPC or player currently tracked from a click, for drawing text above it. */
 	@Nullable
 	public Actor getTrackedActor()
 	{
 		return trackedActor;
+	}
+
+	/** The NPC or player locked through the menu, for drawing text above it. */
+	@Nullable
+	public Actor getLockedActor()
+	{
+		return lockedActor;
 	}
 
 	private void resetState()
@@ -242,11 +258,19 @@ public class TileTickPredictorPlugin extends Plugin
 		lockedActor = null;
 		notInteractingTicks = 0;
 		pendingWalk = false;
-		pendingProvisional = null;
+		pendingWalkClientTicks = 0;
+		walkBaseline = null;
 		currentGrid = null;
 		currentGridPlane = -1;
 		tracker.clear();
+		lockTracker.clear();
 		rangeDirty = true;
+	}
+
+	private void releaseLock()
+	{
+		lockedActor = null;
+		lockTracker.clear();
 	}
 
 	private void stopTracking()
@@ -285,7 +309,7 @@ public class TileTickPredictorPlugin extends Plugin
 			if (!config.trackDestination())
 			{
 				stopTracking();
-				lockedActor = null;
+				releaseLock();
 			}
 		}
 	}
@@ -310,7 +334,7 @@ public class TileTickPredictorPlugin extends Plugin
 		}
 		if (actor == lockedActor)
 		{
-			lockedActor = null;
+			releaseLock();
 		}
 		if (actor == trackedActor)
 		{
@@ -395,20 +419,7 @@ public class TileTickPredictorPlugin extends Plugin
 	{
 		if (actor == lockedActor)
 		{
-			lockedActor = null;
-			if (trackedActor == actor)
-			{
-				TrackedDestination t = tracker.current();
-				boolean stillFighting = t != null && isInteractingWith(actor) && config.followInteracting();
-				if (stillFighting)
-				{
-					tracker.setFollow(true, false);
-				}
-				else
-				{
-					stopTracking();
-				}
-			}
+			releaseLock();
 			return;
 		}
 		lockedActor = actor;
@@ -434,15 +445,7 @@ public class TileTickPredictorPlugin extends Plugin
 		{
 			return;
 		}
-		tracker.start(prediction, player.getWorldLocation(), client.getTickCount(), true, true);
-		trackedActor = lockedActor;
-		notInteractingTicks = 0;
-	}
-
-	private boolean isInteractingWith(Actor actor)
-	{
-		Player player = client.getLocalPlayer();
-		return player != null && actor != null && player.getInteracting() == actor;
+		lockTracker.start(prediction, player.getWorldLocation(), client.getTickCount(), true, true);
 	}
 
 	// ----- Ticks -----
@@ -470,18 +473,32 @@ public class TileTickPredictorPlugin extends Plugin
 			? config.manualAttackRange()
 			: rangeResolver.currentRange();
 
-		if (!tracker.isActive())
+		WorldPoint playerTile = player.getWorldLocation();
+		WorldPoint gameDestination = currentDestination();
+		boolean running = resolveRunning();
+
+		// The lock lives on its own, whatever was clicked.
+		if (lockedActor != null && config.trackDestination())
 		{
-			if (lockedActor != null && config.trackDestination())
+			if (!lockTracker.isActive())
 			{
 				startLockTracking();
 			}
-			if (!tracker.isActive())
+			TrackedDestination locked = lockTracker.current();
+			if (locked != null)
 			{
-				return;
+				advance(lockTracker, locked, lockedActor, wv, playerTile, null, running);
 			}
 		}
+		else if (lockTracker.isActive())
+		{
+			lockTracker.clear();
+		}
 
+		if (!tracker.isActive())
+		{
+			return;
+		}
 		TrackedDestination tracked = tracker.current();
 		if (tracked == null)
 		{
@@ -493,25 +510,43 @@ public class TileTickPredictorPlugin extends Plugin
 		{
 			return;
 		}
+		// The marker lags the click; ignore it while it still shows the previous destination.
+		boolean stale = gameDestination != null && gameDestination.equals(walkBaseline)
+			&& tracked.getTicksElapsed() < DESTINATION_SETTLE_TICKS;
+		advance(tracker, tracked, trackedActor, wv, playerTile, stale ? null : gameDestination, running);
 
-		WorldPoint playerTile = player.getWorldLocation();
-		WorldPoint gameDestination = null;
-		LocalPoint destinationLocal = client.getLocalDestinationLocation();
-		if (destinationLocal != null)
+		TrackedDestination after = tracker.current();
+		if (after == null)
 		{
-			gameDestination = WorldPoint.fromLocal(client, destinationLocal);
+			trackedActor = null;
+			notInteractingTicks = 0;
 		}
+		else if (after.hasMismatch() && tracked.getGameDestination() == null)
+		{
+			log.debug("Destination mismatch: predicted {} but client walks to {}", after.getPredictedEnd(), after.getGameDestination());
+		}
+	}
 
+	@Nullable
+	private WorldPoint currentDestination()
+	{
+		LocalPoint destinationLocal = client.getLocalDestinationLocation();
+		return destinationLocal == null ? null : WorldPoint.fromLocal(client, destinationLocal);
+	}
+
+	/** One tick of bookkeeping for a tracker: re-resolve its target, recompute the remaining route, feed it in. */
+	private void advance(DestinationTracker which, TrackedDestination tracked, @Nullable Actor actor, WorldView wv,
+						 WorldPoint playerTile, @Nullable WorldPoint gameDestination, boolean running)
+	{
 		PathTarget target = null;
 		WorldPoint anchor = null;
-		TargetResolver.Resolved live = reResolve(wv, tracked);
+		TargetResolver.Resolved live = reResolve(wv, tracked, actor);
 		if (live != null)
 		{
 			target = live.getTarget();
 			anchor = live.getAnchor();
 		}
 
-		boolean running = resolveRunning();
 		PathResult remaining = null;
 		List<WorldPoint> remainingTiles = Collections.emptyList();
 		CollisionGrid grid = currentGrid(wv);
@@ -526,19 +561,8 @@ public class TileTickPredictorPlugin extends Plugin
 			remainingTiles = toWorldPoints(wv, remaining, wv.getPlane());
 		}
 
-		tracker.onGameTick(client.getTickCount(), playerTile, gameDestination, target, anchor,
+		which.onGameTick(client.getTickCount(), playerTile, gameDestination, target, anchor,
 			remaining, remainingTiles, running, config.arrivalLingerTicks());
-
-		TrackedDestination after = tracker.current();
-		if (after == null)
-		{
-			trackedActor = null;
-			notInteractingTicks = 0;
-		}
-		else if (after.hasMismatch() && tracked.getGameDestination() == null)
-		{
-			log.debug("Destination mismatch: predicted {} but client walks to {}", after.getPredictedEnd(), after.getGameDestination());
-		}
 	}
 
 	/**
@@ -580,15 +604,15 @@ public class TileTickPredictorPlugin extends Plugin
 
 	/** Re-resolves a tracked target for this tick: follows actors and survives scene reloads. */
 	@Nullable
-	private TargetResolver.Resolved reResolve(WorldView wv, TrackedDestination tracked)
+	private TargetResolver.Resolved reResolve(WorldView wv, TrackedDestination tracked, @Nullable Actor actor)
 	{
-		if (trackedActor != null)
+		if (actor != null)
 		{
-			if (!actorStillPresent(wv, trackedActor))
+			if (!actorStillPresent(wv, actor))
 			{
 				return null;
 			}
-			return resolver.actor(wv, trackedActor, tracked.getAttackRange() > 0);
+			return resolver.actor(wv, actor, tracked.getAttackRange() > 0);
 		}
 		WorldPoint anchor = tracked.getTarget();
 		LocalPoint lp = LocalPoint.fromWorld(wv, anchor);
@@ -644,8 +668,7 @@ public class TileTickPredictorPlugin extends Plugin
 
 		if (pendingWalk)
 		{
-			pendingWalk = false;
-			completePendingWalk(wv, player, running);
+			completePendingMinimapWalk(wv, player, running);
 		}
 
 		MenuEntry[] entries = client.getMenuEntries();
@@ -698,42 +721,41 @@ public class TileTickPredictorPlugin extends Plugin
 			range = null;
 		}
 
-		state = new PredictionState(hover, config.trackDestination() ? tracker.current() : null, range, rangePlane, running);
+		state = new PredictionState(hover,
+			config.trackDestination() ? tracker.current() : null,
+			config.trackDestination() ? lockTracker.current() : null,
+			range, rangePlane, running);
 	}
 
 	/**
-	 * A Walk-here click is finalised one client tick later from the client's
-	 * own destination marker, which is exact for scene clicks and the only
-	 * source for minimap clicks.
+	 * A minimap walk has no hovered scene tile, so its destination is read
+	 * from the client's own marker once that marker moves off the value it
+	 * had at click time. The marker lags the click by about a game tick.
 	 */
-	private void completePendingWalk(WorldView wv, Player player, boolean running)
+	private void completePendingMinimapWalk(WorldView wv, Player player, boolean running)
 	{
-		HoverPrediction provisional = pendingProvisional;
-		pendingProvisional = null;
+		pendingWalkClientTicks++;
 		LocalPoint destination = client.getLocalDestinationLocation();
-		WorldPoint playerTile = player.getWorldLocation();
-
-		HoverPrediction prediction = provisional;
-		if (destination != null)
+		WorldPoint dest = destination == null ? null : WorldPoint.fromLocal(client, destination);
+		boolean changed = dest != null && !dest.equals(walkBaseline);
+		if (!changed)
 		{
-			WorldPoint dest = WorldPoint.fromLocal(client, destination);
-			if (provisional == null || !dest.equals(provisional.getEndpoint()))
+			if (pendingWalkClientTicks > PENDING_WALK_MAX_CLIENT_TICKS)
 			{
-				if (provisional != null)
-				{
-					log.debug("Walk click: hovered tile predicted {} but client walks to {}", provisional.getEndpoint(), dest);
-				}
-				PathTarget target = PathTarget.tile(destination.getSceneX(), destination.getSceneY());
-				TargetResolver.Resolved resolved = new TargetResolver.Resolved(TargetKind.TILE, null, dest, 1, 1, target, null, false);
-				prediction = predict(wv, playerTile, resolved, running, 0);
+				pendingWalk = false;
 			}
+			return;
 		}
+		pendingWalk = false;
+		PathTarget target = PathTarget.tile(destination.getSceneX(), destination.getSceneY());
+		TargetResolver.Resolved resolved = new TargetResolver.Resolved(TargetKind.TILE, null, dest, 1, 1, target, null, false);
+		HoverPrediction prediction = predict(wv, player.getWorldLocation(), resolved, running, 0);
 		if (prediction == null || !prediction.movesPlayer())
 		{
 			stopTracking();
 			return;
 		}
-		tracker.start(prediction, playerTile, client.getTickCount(), false, false);
+		tracker.start(prediction, player.getWorldLocation(), client.getTickCount(), false, false);
 		trackedActor = null;
 		notInteractingTicks = 0;
 	}
@@ -760,14 +782,26 @@ public class TileTickPredictorPlugin extends Plugin
 
 		if (action == MenuAction.WALK)
 		{
-			Tile walkTile = client.isMenuOpen() ? menuAnchorTile : wv.getSelectedSceneTile();
+			walkBaseline = currentDestination();
+			Tile walkTile = client.isMenuOpen() ? menuAnchorTile : hoveredWalkTile(wv);
 			if (walkTile == null)
 			{
-				walkTile = menuAnchorTile;
+				// No scene tile under the mouse: a minimap walk. Wait for the client's marker.
+				pendingWalk = true;
+				pendingWalkClientTicks = 0;
+				return;
 			}
-			TargetResolver.Resolved resolved = walkTile == null ? null : resolver.resolve(wv, event.getMenuEntry(), walkTile);
-			pendingProvisional = resolved == null ? null : predict(wv, player.getWorldLocation(), resolved, resolveRunning(), 0);
-			pendingWalk = true;
+			pendingWalk = false;
+			TargetResolver.Resolved resolved = resolver.resolve(wv, event.getMenuEntry(), walkTile);
+			HoverPrediction prediction = resolved == null ? null : predict(wv, player.getWorldLocation(), resolved, resolveRunning(), 0);
+			if (prediction == null || !prediction.movesPlayer())
+			{
+				stopTracking();
+				return;
+			}
+			tracker.start(prediction, player.getWorldLocation(), client.getTickCount(), false, false);
+			trackedActor = null;
+			notInteractingTicks = 0;
 			return;
 		}
 
@@ -777,8 +811,8 @@ public class TileTickPredictorPlugin extends Plugin
 			stopTracking();
 			return;
 		}
-		boolean locked = resolved.getActor() != null && resolved.getActor() == lockedActor;
-		int attackRange = attackRangeFor(resolved, locked);
+		boolean onLockedActor = resolved.getActor() != null && resolved.getActor() == lockedActor;
+		int attackRange = attackRangeFor(resolved, onLockedActor);
 		HoverPrediction prediction = predict(wv, player.getWorldLocation(), resolved, resolveRunning(), attackRange);
 		if (prediction == null)
 		{
@@ -791,10 +825,38 @@ public class TileTickPredictorPlugin extends Plugin
 			stopTracking();
 			return;
 		}
-		boolean follow = actorTarget && (locked || (resolved.isAttack() && config.followInteracting()));
-		tracker.start(prediction, player.getWorldLocation(), client.getTickCount(), follow, locked);
+		if (onLockedActor)
+		{
+			// The lock already shows this actor; a second counter would be noise.
+			stopTracking();
+			return;
+		}
+		boolean follow = actorTarget && resolved.isAttack() && config.followInteracting();
+		tracker.start(prediction, player.getWorldLocation(), client.getTickCount(), follow, false);
 		trackedActor = resolved.getActor();
 		notInteractingTicks = 0;
+	}
+
+	/**
+	 * The scene tile under the mouse, only while the game offers "Walk here"
+	 * for it. Over the minimap the menu holds just "Cancel", so this is null.
+	 */
+	@Nullable
+	private Tile hoveredWalkTile(WorldView wv)
+	{
+		Tile tile = wv.getSelectedSceneTile();
+		if (tile == null)
+		{
+			return null;
+		}
+		for (MenuEntry e : client.getMenuEntries())
+		{
+			if (e.getType() == MenuAction.WALK)
+			{
+				return tile;
+			}
+		}
+		return null;
 	}
 
 	// ----- Helpers -----

@@ -55,6 +55,8 @@ import net.runelite.client.ui.overlay.OverlayUtil;
 public class CountdownOverlay extends Overlay
 {
 	private static final int HEAD_CLEARANCE = 40;
+	/** Vertical distance between stacked labels above the player, in world units. */
+	private static final int LINE_SPACING = 60;
 
 	private final Client client;
 	private final TileTickPredictorPlugin plugin;
@@ -74,61 +76,95 @@ public class CountdownOverlay extends Overlay
 	@Override
 	public Dimension render(Graphics2D graphics)
 	{
-		CountdownPlacement placement = config.countdownPlacement();
-		if (placement == CountdownPlacement.OFF)
-		{
-			return null;
-		}
 		PredictionState state = plugin.getState();
-		TrackedDestination tracked = state.getTracked();
-		if (tracked == null)
-		{
-			return null;
-		}
-		TickText.Label label = TickText.forCountdown(tracked, config);
 		graphics.setFont(FontManager.getRunescapeBoldFont());
+		int playerLines = 0;
 
-		if (placement == CountdownPlacement.ABOVE_PLAYER || placement == CountdownPlacement.BOTH)
+		TrackedDestination locked = state.getLocked();
+		if (locked != null && config.lockPlacement() != CountdownPlacement.OFF)
 		{
-			Player player = client.getLocalPlayer();
-			if (player != null)
+			TickText.Label label = TickText.forCountdown(locked, config);
+			CountdownPlacement placement = config.lockPlacement();
+			if (placement == CountdownPlacement.ABOVE_PLAYER || placement == CountdownPlacement.BOTH)
 			{
-				Point p = player.getCanvasTextLocation(graphics, label.text, player.getLogicalHeight() + HEAD_CLEARANCE);
-				if (p != null)
-				{
-					OverlayUtil.renderTextLocation(graphics, p, label.text, label.color);
-				}
+				drawAbovePlayer(graphics, label, playerLines++);
+			}
+			if (placement == CountdownPlacement.ON_DESTINATION || placement == CountdownPlacement.BOTH)
+			{
+				drawAboveActor(graphics, plugin.getLockedActor(), label);
 			}
 		}
 
-		if (placement == CountdownPlacement.ON_DESTINATION || placement == CountdownPlacement.BOTH)
+		TrackedDestination tracked = state.getTracked();
+		CountdownPlacement placement = config.countdownPlacement();
+		if (tracked != null && placement != CountdownPlacement.OFF)
 		{
-			Actor actor = tracked.isActorTarget() ? plugin.getTrackedActor() : null;
-			if (actor != null)
+			TickText.Label label = TickText.forCountdown(tracked, config);
+			if (placement == CountdownPlacement.ABOVE_PLAYER || placement == CountdownPlacement.BOTH)
 			{
-				Point p = actor.getCanvasTextLocation(graphics, label.text, actor.getLogicalHeight() + HEAD_CLEARANCE);
-				if (p != null)
-				{
-					OverlayUtil.renderTextLocation(graphics, p, label.text, label.color);
-				}
+				drawAbovePlayer(graphics, label, playerLines++);
 			}
-			else
+			if (placement == CountdownPlacement.ON_DESTINATION || placement == CountdownPlacement.BOTH)
 			{
-				WorldView wv = client.getTopLevelWorldView();
-				if (wv != null)
+				Actor actor = tracked.isActorTarget() ? plugin.getTrackedActor() : null;
+				if (actor != null)
 				{
-					LocalPoint lp = LocalPoint.fromWorld(wv, tracked.getPredictedEnd());
-					if (lp != null)
-					{
-						Point p = Perspective.getCanvasTextLocation(client, graphics, lp, label.text, 0);
-						if (p != null)
-						{
-							OverlayUtil.renderTextLocation(graphics, p, label.text, label.color);
-						}
-					}
+					drawAboveActor(graphics, actor, label);
+				}
+				else
+				{
+					drawOnTile(graphics, tracked, label);
 				}
 			}
 		}
 		return null;
+	}
+
+	/** Stacks labels above the player's head, first line nearest the head. */
+	private void drawAbovePlayer(Graphics2D graphics, TickText.Label label, int line)
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null)
+		{
+			return;
+		}
+		int lift = HEAD_CLEARANCE + line * LINE_SPACING;
+		Point p = player.getCanvasTextLocation(graphics, label.text, player.getLogicalHeight() + lift);
+		if (p != null)
+		{
+			OverlayUtil.renderTextLocation(graphics, p, label.text, label.color);
+		}
+	}
+
+	private void drawAboveActor(Graphics2D graphics, Actor actor, TickText.Label label)
+	{
+		if (actor == null)
+		{
+			return;
+		}
+		Point p = actor.getCanvasTextLocation(graphics, label.text, actor.getLogicalHeight() + HEAD_CLEARANCE);
+		if (p != null)
+		{
+			OverlayUtil.renderTextLocation(graphics, p, label.text, label.color);
+		}
+	}
+
+	private void drawOnTile(Graphics2D graphics, TrackedDestination tracked, TickText.Label label)
+	{
+		WorldView wv = client.getTopLevelWorldView();
+		if (wv == null)
+		{
+			return;
+		}
+		LocalPoint lp = LocalPoint.fromWorld(wv, tracked.getPredictedEnd());
+		if (lp == null)
+		{
+			return;
+		}
+		Point p = Perspective.getCanvasTextLocation(client, graphics, lp, label.text, 0);
+		if (p != null)
+		{
+			OverlayUtil.renderTextLocation(graphics, p, label.text, label.color);
+		}
 	}
 }

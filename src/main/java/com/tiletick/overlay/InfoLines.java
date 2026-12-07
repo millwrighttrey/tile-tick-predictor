@@ -65,11 +65,18 @@ final class InfoLines
 			addHover(panel, hover, config);
 		}
 
+		TrackedDestination locked = state.getLocked();
+		if (locked != null)
+		{
+			any = true;
+			addTracked(panel, locked, config, "Locked on");
+		}
+
 		TrackedDestination tracked = state.getTracked();
 		if (tracked != null)
 		{
 			any = true;
-			addTracked(panel, tracked, config);
+			addTracked(panel, tracked, config, "Tracking");
 		}
 		return any;
 	}
@@ -146,18 +153,14 @@ final class InfoLines
 		}
 	}
 
-	private static void addTracked(PanelComponent panel, TrackedDestination tracked, TileTickPredictorConfig config)
+	private static void addTracked(PanelComponent panel, TrackedDestination tracked, TileTickPredictorConfig config, String title)
 	{
-		panel.getChildren().add(TitleComponent.builder().text("Tracking").color(Color.WHITE).build());
+		panel.getChildren().add(TitleComponent.builder().text(title).color(Color.WHITE).build());
 		if (tracked.getTargetName() != null && !tracked.getTargetName().isEmpty())
 		{
 			line(panel, "Target", tracked.getTargetName(), MUTED);
 		}
 
-		if (tracked.isLocked())
-		{
-			line(panel, "Locked", "yes", MUTED);
-		}
 		if (tracked.isFollow())
 		{
 			line(panel, tracked.isArrived() ? "In range" : "To range", ticks(tracked.remainingTicks()), tracked.isArrived() ? GOOD : Color.WHITE);

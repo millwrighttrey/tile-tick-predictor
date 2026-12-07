@@ -123,6 +123,20 @@ public class PathOverlay extends Overlay
 			}
 		}
 
+		TrackedDestination locked = state.getLocked();
+		if (locked != null && config.showLockPath() && !locked.isArrived())
+		{
+			Color lockColor = config.lockColor();
+			Color route = new Color(lockColor.getRed(), lockColor.getGreen(), lockColor.getBlue(), 150);
+			drawRoute(graphics, wv, player, locked.getRemainingTiles(), route, style, stroke);
+			drawFootprint(graphics, wv, locked.getTarget(), locked.getSizeX(), locked.getSizeY(), route, thin);
+			List<WorldPoint> rem = locked.getRemainingTiles();
+			if (!rem.isEmpty())
+			{
+				drawTileOutline(graphics, wv, rem.get(rem.size() - 1), route, thin, style == PathStyle.FILLED);
+			}
+		}
+
 		if (journeyActive && config.showTrackingPath())
 		{
 			Color route = tracked.isRunning() ? config.runPathColor() : config.walkPathColor();

@@ -111,7 +111,7 @@ Facts verified from source rather than assumed:
   `EnumID.WEAPON_STYLES` -> per-category enum -> style structs with
   `ParamID.ATTACK_STYLE_NAME`; `AttackRangeResolver` does the same.
 - `MenuEntryAdded` + `Client.createMenuEntry(-1)` with `MenuAction.RUNELITE`
-  and `onClick` is how NPC Indicators adds its Tag option; the Lock ticks
+  and `onClick` is how NPC Indicators adds its Tag option; the Lock on
   option is added the same way and sends nothing to the server.
 - `Overlay.setMovable` / `setSnappable` are protected setters usable from a
   subclass constructor; `OverlayLayer.ABOVE_WIDGETS` exists.

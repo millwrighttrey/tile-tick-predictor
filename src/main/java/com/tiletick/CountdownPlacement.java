@@ -28,7 +28,7 @@ package com.tiletick;
 public enum CountdownPlacement
 {
 	ABOVE_PLAYER("Above player"),
-	ON_DESTINATION("On clicked tile"),
+	ON_DESTINATION("On target"),
 	BOTH("Both"),
 	OFF("Off");
 

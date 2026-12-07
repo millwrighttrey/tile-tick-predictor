@@ -56,8 +56,9 @@ remaining ticks count down above your head until you arrive.
 - **Follow while fighting.** Once you are interacting with the NPC or player
   you clicked, the counter stays alive and tracks it as it moves: 0 while in
   range, climbing again when it walks away.
-- **Lock ticks.** A right-click option on any NPC or player keeps the counter
-  on that target until you unlock it, whatever else you click.
+- **Lock on.** A right-click option on any NPC or player keeps a second,
+  independent counter on that target (cyan, above it and above you) until
+  you pick Unlock, whatever else you click in between.
 - **Cursor label and head countdown.** By default a bold "7t" sits beside the
   cursor while hovering and a countdown floats above your head while you
   travel. The full read-out box is available as an option, beside the cursor,
@@ -108,7 +109,7 @@ The plugin follows the Plugin Hub template, so it can also be submitted to
 | Path | Path style (Line / Tile outlines / Filled / Off); colours; line width | Line; 2 px |
 | Movement range | Show range; range in run ticks (1-5); colour per ring | off; 2 |
 | Destination tracking | Track clicked destination; draw remaining route; follow while fighting; arrival linger | on; on; on; 5 ticks |
-| Combat | Attack range (Auto from weapon / Manual); manual range; Lock ticks menu option; locked targets use attack range; locked colour | Auto; 1; on; on; cyan |
+| Combat | Attack range (Auto from weapon / Manual); manual range; Lock on menu option; locked targets use attack range; locked counter placement; draw route to locked target; locked colour | Auto; 1; on; on; Both; on; cyan |
 
 ## How the numbers are computed
 
