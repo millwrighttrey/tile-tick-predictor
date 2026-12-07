@@ -47,6 +47,17 @@ remaining ticks count down above your head until you arrive.
   target, recounts remaining ticks each tick as you move, shows observed
   elapsed and moving ticks, detects arrival, and compares the result with the
   prediction. Estimated and observed numbers are labelled separately.
+- **Attack range.** Attacking an NPC or player counts ticks to the first tile
+  you can hit from, not to adjacency: halberds reach 2, darts 3, knives 4,
+  blowpipe 5, shortbows and crossbows 7, longbows 9, long-range bows and
+  spells 10, plus 2 for the Longrange style. Range and line of sight use the
+  game's own rules, read from your equipped weapon and combat style, or set
+  manually.
+- **Follow while fighting.** Once you are interacting with the NPC or player
+  you clicked, the counter stays alive and tracks it as it moves: 0 while in
+  range, climbing again when it walks away.
+- **Lock ticks.** A right-click option on any NPC or player keeps the counter
+  on that target until you unlock it, whatever else you click.
 - **Cursor label and head countdown.** By default a bold "7t" sits beside the
   cursor while hovering and a countdown floats above your head while you
   travel. The full read-out box is available as an option, beside the cursor,
@@ -96,7 +107,8 @@ The plugin follows the Plugin Hub template, so it can also be submitted to
 | Read-out | Detailed panel; panel placement (cursor / tile / fixed); hide when idle; active colour | off; cursor; on; green |
 | Path | Path style (Line / Tile outlines / Filled / Off); colours; line width | Line; 2 px |
 | Movement range | Show range; range in run ticks (1-5); colour per ring | off; 2 |
-| Destination tracking | Track clicked destination; draw remaining route; arrival linger | on; on; 5 ticks |
+| Destination tracking | Track clicked destination; draw remaining route; follow while fighting; arrival linger | on; on; on; 5 ticks |
+| Combat | Attack range (Auto from weapon / Manual); manual range; Lock ticks menu option; locked targets use attack range; locked colour | Auto; 1; on; on; cyan |
 
 ## How the numbers are computed
 
@@ -119,9 +131,17 @@ The plugin follows the Plugin Hub template, so it can also be submitted to
    side mask). If nothing qualifies, the nearest visited tile within a 21 x 21
    square is chosen (squared distance, ties to the shorter path). Corners
    become checkpoints; only 25 are kept.
-4. `TickCalculator` converts the step count: walk ticks = steps, run ticks =
+4. For an "Attack" option, a locked target, or a fight in progress,
+   `AttackReach` walks that route from the start and cuts it at the first
+   tile whose Chebyshev distance to the target footprint is within the attack
+   range and from which `LineOfSight` (the client's projectile test on the
+   line-of-sight collision bits) reaches an edge of the footprint. Range 1 is
+   plain adjacency. The range comes from `AttackRangeResolver`: equipped
+   weapon name plus the selected style read through the weapon-styles enum,
+   mapped by `AttackRangeTable`.
+5. `TickCalculator` converts the step count: walk ticks = steps, run ticks =
    ceil(steps / 2), seconds = ticks x 0.6.
-5. `RunStateResolver` decides run or walk from VarPlayer 173 (run orb), Varbit
+6. `RunStateResolver` decides run or walk from VarPlayer 173 (run orb), Varbit
    13132 (Ctrl-click behaviour), the Ctrl key, and run energy.
 
 The estimate counts ticks of movement. It does not include the tick in which
@@ -141,9 +161,11 @@ collision, and the destination tracker's arrival, idle, teleport and
 level-change handling. Run them with `./gradlew test`.
 
 In-game confirmation is provided by destination tracking: after a Walk-here
-click the panel shows the predicted tick count beside the observed count,
-flags any disagreement between the plugin's predicted end tile and the
-client's own destination marker, and reports "Arrived" with both numbers.
+click the panel shows the predicted tick count beside the observed count and
+reports "Arrived" with both numbers. A Walk-here click is finalised one client
+tick later from the client's own destination marker, so minimap clicks are
+tracked too, and any disagreement between the hovered-tile prediction and the
+marker is written to the debug log.
 
 Known limits:
 
@@ -161,8 +183,9 @@ src/main/java/com/tiletick/
   TileTickPredictorPlugin.java   event handling, hover cache, state publishing
   TileTickPredictorConfig.java   settings
   TargetResolver.java            menu entry -> PathTarget (tile, object, NPC, player, item)
+  AttackRangeResolver.java       equipped weapon + combat style -> attack range
   DestinationTracker.java        clicked-destination bookkeeping
-  pathfinding/                   CollisionGrid, Traversal, ArrivalRules, PathTarget, GamePathfinder, BlockingData
+  pathfinding/                   CollisionGrid, Traversal, ArrivalRules, PathTarget, GamePathfinder, LineOfSight, AttackReach, BlockingData
   movement/                      TickCalculator, MovementRangeCalculator, RunStateResolver
   state/                         immutable PredictionState / HoverPrediction / TrackedDestination
   overlay/                       MouseLabel + Countdown, PathOverlay, MovementRangeOverlay, optional panels

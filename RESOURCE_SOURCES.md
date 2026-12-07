@@ -105,6 +105,14 @@ Facts verified from source rather than assumed:
   heightOffset)`; `LocalPoint.fromWorld(WorldView, WorldPoint)`,
   `LocalPoint.fromScene(x, y, WorldView)`, `WorldPoint.fromScene(WorldView,
   x, y, plane)`.
+- `WorldArea.hasLineOfSightTo` is the client's projectile line-of-sight walk
+  on the `BLOCK_LINE_OF_SIGHT_*` bits; `LineOfSight` ports it to a plain grid.
+- The Attack Styles plugin reads the selected style through
+  `EnumID.WEAPON_STYLES` -> per-category enum -> style structs with
+  `ParamID.ATTACK_STYLE_NAME`; `AttackRangeResolver` does the same.
+- `MenuEntryAdded` + `Client.createMenuEntry(-1)` with `MenuAction.RUNELITE`
+  and `onClick` is how NPC Indicators adds its Tag option; the Lock ticks
+  option is added the same way and sends nothing to the server.
 - `Overlay.setMovable` / `setSnappable` are protected setters usable from a
   subclass constructor; `OverlayLayer.ABOVE_WIDGETS` exists.
 - `@Alpha`, `@Range`, `@Units`, `@ConfigSection` in `net.runelite.client.config`.
@@ -122,4 +130,9 @@ Facts verified from source rather than assumed:
   tile within ten tiles of the target; if none exists the player does not move.
 - The client sends at most 25 checkpoints; the server walks only to the last
   one received.
-- NPCs and other players do not block player movement.
+- NPCs and other players do not block player movement, except the handful
+  listed in `npc_blocking.txt`.
+- Attacking stops the player at the first tile within attack range with line
+  of sight; melee range 1 means cardinally adjacent, halberds 2, and ranged or
+  magic ranges per the OSRS wiki "Attack range" article, with Longrange adding
+  2 up to the cap of 10.
