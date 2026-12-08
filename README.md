@@ -64,38 +64,6 @@ remaining ticks count down above your head until you arrive.
   travel. The full read-out box is available as an option, beside the cursor,
   above the hovered tile, or as a draggable panel.
 
-## Installation
-
-### From source
-
-Requirements: JDK 11 or newer (17 and 21 work), Git.
-
-```bash
-git clone https://github.com/millwrighttrey/tile-tick-predictor.git
-cd tile-tick-predictor
-./gradlew build
-```
-
-On Windows use `gradlew.bat`. The build runs the unit tests. To start a
-RuneLite development client with the plugin loaded:
-
-```bash
-./gradlew run
-```
-
-Log in through the normal launcher flow. If you use a Jagex account, follow
-the RuneLite wiki page *Using Jagex Accounts* to make the development client
-accept your credentials.
-
-### Sideloading the built jar
-
-`./gradlew shadowJar` writes `build/libs/tile-tick-predictor-1.0.0-all.jar`,
-a self-contained client with the plugin built in. Run it with
-`java -jar build/libs/tile-tick-predictor-1.0.0-all.jar --developer-mode`.
-
-The plugin follows the Plugin Hub template, so it can also be submitted to
-`runelite/plugin-hub` as is.
-
 ## Configuration
 
 | Section | Setting | Default |
